@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   ExternalLink,
   Linkedin,
+  Loader2,
   Mail,
   MessageCircle,
   RotateCcw,
@@ -16,6 +18,7 @@ import {
   PROJECT_TYPES,
   STUDIO_CONTACT,
 } from '../data/siteData';
+import { backendConfig, submitEnquiry } from '../lib/enquiryService';
 import { Reveal } from './Reveal';
 import { SpotlightCard } from './SpotlightCard';
 
@@ -54,8 +57,16 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
     budgetRange: BUDGET_RANGES[1],
     description: '',
   });
+  // Invisible anti-spam honeypot field
+  const [honeypot, setHoneypot] = useState('');
   const [errors, setErrors] = useState<FormErrors>({});
-  const [validatedBrief, setValidatedBrief] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitMode, setSubmitMode] = useState<
+    'idle' | 'sent' | 'prepared' | 'error'
+  >('idle');
+  const [submitSummary, setSubmitSummary] = useState<string>('');
+  const [submitError, setSubmitError] = useState<string>('');
+  const [preparedBrief, setPreparedBrief] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
 
   useEffect(() => {
@@ -92,8 +103,10 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
-    if (validatedBrief) {
-      setValidatedBrief(null);
+    if (submitMode !== 'idle') {
+      setSubmitMode('idle');
+      setSubmitError('');
+      setPreparedBrief(null);
     }
   };
 
@@ -113,21 +126,63 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
     return lines.join('\n');
   };
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+
+    // Silently ignore bot submissions caught by the honeypot field
+    if (honeypot.trim().length > 0) {
+      return;
+    }
+
     const validationErrors = validate(values);
     setErrors(validationErrors);
 
     const errorKeys = Object.keys(validationErrors) as (keyof FormValues)[];
     if (errorKeys.length > 0) {
-      setValidatedBrief(null);
+      setSubmitMode('idle');
+      setPreparedBrief(null);
       const firstInvalidEl = document.getElementById(FIELD_IDS[errorKeys[0]]);
       firstInvalidEl?.focus();
       return;
     }
 
-    setValidatedBrief(buildBriefText(values));
+    const briefText = buildBriefText(values);
+    setPreparedBrief(briefText);
     setCopyStatus('idle');
+    setSubmitError('');
+
+    // Honest behavior: if backend keys are not configured yet, prepare manual handoff
+    if (!backendConfig.isConfigured) {
+      setSubmitMode('prepared');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const result = await submitEnquiry(values);
+      if (result.ok) {
+        const actions: string[] = [];
+        if (result.storedInDatabase) actions.push('saved securely');
+        if (result.emailSent) actions.push('sent to NexByte Studio');
+        setSubmitSummary(
+          `Your enquiry has been ${actions.join(' and ')}. We will reply to ${values.email.trim()} soon.`
+        );
+        setSubmitMode('sent');
+      } else {
+        setSubmitError(
+          result.errorMessage ??
+            'Could not send automatically. Please use email or WhatsApp below.'
+        );
+        setSubmitMode('error');
+      }
+    } catch {
+      setSubmitError(
+        'A network error occurred while sending your enquiry. Please use email or WhatsApp below.'
+      );
+      setSubmitMode('error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleReset = () => {
@@ -139,20 +194,23 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
       budgetRange: BUDGET_RANGES[1],
       description: '',
     });
+    setHoneypot('');
     setErrors({});
-    setValidatedBrief(null);
+    setSubmitMode('idle');
+    setSubmitSummary('');
+    setSubmitError('');
+    setPreparedBrief(null);
     setCopyStatus('idle');
   };
 
   const handleCopy = async () => {
-    if (!validatedBrief) return;
+    if (!preparedBrief) return;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(validatedBrief);
+        await navigator.clipboard.writeText(preparedBrief);
       } else {
-        // Fallback for non-secure contexts
         const textarea = document.createElement('textarea');
-        textarea.value = validatedBrief;
+        textarea.value = preparedBrief;
         textarea.setAttribute('readonly', '');
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
@@ -172,14 +230,14 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   const emailSubject = encodeURIComponent(
     `New Project Enquiry: ${values.projectType} — ${values.name.trim() || 'Client'}`
   );
-  const emailBody = encodeURIComponent(validatedBrief ?? '');
+  const emailBody = encodeURIComponent(preparedBrief ?? '');
   const mailtoHref = `mailto:${STUDIO_CONTACT.email}?subject=${emailSubject}&body=${emailBody}`;
   const whatsappHref = `https://wa.me/${STUDIO_CONTACT.whatsappNumber}?text=${encodeURIComponent(
-    validatedBrief ?? 'Hi NexByte Studio, I would like to discuss a website project.'
+    preparedBrief ?? 'Hi NexByte Studio, I would like to discuss a website project.'
   )}`;
 
   const inputBaseClass =
-    'w-full rounded-xl border bg-[#080D1B]/90 px-4 py-3 text-sm text-white placeholder:text-slate-500 transition focus:outline-none focus:ring-2 focus:ring-[#36C9FF]/70';
+    'w-full rounded-xl border bg-[#080D1B]/90 px-4 py-3 text-sm text-white placeholder:text-slate-500 transition focus:outline-none focus:ring-2 focus:ring-[#36C9FF]/70 disabled:opacity-60';
 
   return (
     <section
@@ -196,8 +254,9 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
               LET&apos;S CREATE SOMETHING GREAT.
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-[#94A3B8] sm:text-base">
-              Share your idea, goals, and timeline below. Validate your brief in the form
-              to send it directly via email or WhatsApp, or reach out using the channels alongside.
+              {backendConfig.isConfigured
+                ? 'Share your idea, goals, and timeline below. Your enquiry goes directly to NexByte Studio.'
+                : 'Share your idea, goals, and timeline below. Validate your brief in the form to send it directly via email or WhatsApp, or reach out using the channels alongside.'}
             </p>
           </div>
         </Reveal>
@@ -296,10 +355,23 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
             </div>
           </Reveal>
 
-          {/* Right: Validated Client-Side Enquiry Form */}
+          {/* Right: Validated Enquiry Form */}
           <Reveal className="lg:col-span-7" delay={120}>
             <div className="glass-card rounded-2xl p-5 sm:p-8">
               <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                {/* Invisible anti-spam honeypot */}
+                <div className="hidden" aria-hidden="true">
+                  <label htmlFor="contact-website">Website</label>
+                  <input
+                    id="contact-website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                  />
+                </div>
+
                 <div className="grid gap-5 sm:grid-cols-2">
                   <div>
                     <label
@@ -312,6 +384,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                       id="contact-name"
                       type="text"
                       autoComplete="name"
+                      disabled={submitting}
                       value={values.name}
                       onChange={(e) => handleChange('name', e.target.value)}
                       placeholder="Your full name"
@@ -339,6 +412,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                       id="contact-email"
                       type="email"
                       autoComplete="email"
+                      disabled={submitting}
                       value={values.email}
                       onChange={(e) => handleChange('email', e.target.value)}
                       placeholder="you@company.com"
@@ -367,6 +441,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                     id="contact-business"
                     type="text"
                     autoComplete="organization"
+                    disabled={submitting}
                     value={values.businessName}
                     onChange={(e) => handleChange('businessName', e.target.value)}
                     placeholder="Your company or brand"
@@ -384,6 +459,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                     </label>
                     <select
                       id="contact-type"
+                      disabled={submitting}
                       value={values.projectType}
                       onChange={(e) => handleChange('projectType', e.target.value)}
                       aria-invalid={Boolean(errors.projectType)}
@@ -414,6 +490,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                     </label>
                     <select
                       id="contact-budget"
+                      disabled={submitting}
                       value={values.budgetRange}
                       onChange={(e) => handleChange('budgetRange', e.target.value)}
                       aria-invalid={Boolean(errors.budgetRange)}
@@ -446,6 +523,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                   <textarea
                     id="contact-description"
                     rows={4}
+                    disabled={submitting}
                     value={values.description}
                     onChange={(e) => handleChange('description', e.target.value)}
                     placeholder="Tell us about what you want to build, key goals, or any target timeline..."
@@ -462,24 +540,139 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                   )}
                 </div>
 
-                {/* Honest static-form disclosure */}
-                <div className="rounded-xl border border-[#25334D]/90 bg-[#080D1B]/75 px-4 py-3 text-xs leading-relaxed text-[#94A3B8]">
-                  <strong className="font-medium text-slate-200">No backend connected:</strong>{' '}
-                  This form validates your details locally in your browser and prepares a ready-to-send
-                  email draft or WhatsApp message. It does not transmit or store data on a server.
-                </div>
+                {/* Honest status disclosure based on live backend configuration */}
+                {backendConfig.isConfigured ? (
+                  <div className="rounded-xl border border-[#36C9FF]/25 bg-[#080D1B]/75 px-4 py-3 text-xs leading-relaxed text-[#94A3B8]">
+                    <strong className="font-medium text-slate-200">Secure submission:</strong>{' '}
+                    Enquiries are sent via {backendConfig.summaryLabel} directly to NexByte Studio.
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#25334D]/90 bg-[#080D1B]/75 px-4 py-3 text-xs leading-relaxed text-[#94A3B8]">
+                    <strong className="font-medium text-slate-200">Direct enquiry mode:</strong>{' '}
+                    Backend keys are not connected yet, so submitting validates your brief locally
+                    and prepares a ready-to-send email draft or WhatsApp message without storing data
+                    on a server.
+                  </div>
+                )}
 
                 <button
                   type="submit"
-                  className="btn-sheen inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_14px_34px_-12px_rgba(37,99,235,0.85),inset_0_1px_0_rgba(255,255,255,0.22)] transition hover:bg-[#1D4ED8] hover:shadow-[0_16px_40px_-10px_rgba(54,201,255,0.5)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#36C9FF]"
+                  disabled={submitting}
+                  className="btn-sheen inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_14px_34px_-12px_rgba(37,99,235,0.85),inset_0_1px_0_rgba(255,255,255,0.22)] transition hover:bg-[#1D4ED8] hover:shadow-[0_16px_40px_-10px_rgba(54,201,255,0.5)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#36C9FF] disabled:cursor-not-allowed disabled:opacity-75"
                 >
-                  <Send className="h-4 w-4" />
-                  <span>Prepare Enquiry</span>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Sending Enquiry...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      <span>{backendConfig.isConfigured ? 'Send Enquiry' : 'Prepare Enquiry'}</span>
+                    </>
+                  )}
                 </button>
               </form>
 
-              {/* Post-validation handoff options */}
-              {validatedBrief && (
+              {/* Success State (live backend submission) */}
+              {submitMode === 'sent' && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="modal-panel-in mt-6 rounded-xl border border-emerald-400/35 bg-[#080D1B]/85 p-5 backdrop-blur-xl shadow-[0_14px_36px_-14px_rgba(16,185,129,0.25)]"
+                >
+                  <div className="flex items-start gap-3">
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-display text-base font-semibold text-white">
+                          Enquiry received — thank you!
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={handleReset}
+                          className="inline-flex items-center gap-1.5 rounded text-xs font-medium text-[#94A3B8] transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#36C9FF]"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Send another
+                        </button>
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
+                        {submitSummary}
+                      </p>
+                      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+                        <a
+                          href={whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#36C9FF]/45 bg-[#36C9FF]/10 px-4 py-2.5 text-center text-xs font-semibold text-[#36C9FF] transition hover:bg-[#36C9FF]/20 sm:w-auto"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                          <span>Follow up on WhatsApp</span>
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Error State (preserves user's brief with fallback options) */}
+              {submitMode === 'error' && (
+                <div
+                  role="alert"
+                  className="modal-panel-in mt-6 rounded-xl border border-rose-500/45 bg-[#080D1B]/85 p-5 backdrop-blur-xl"
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-display text-base font-semibold text-white">
+                        Could not send automatically
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
+                        {submitError} You can send your brief instantly using email, WhatsApp, or Copy Brief:
+                      </p>
+                      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+                        <a
+                          href={mailtoHref}
+                          className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#2563EB] px-4 py-2.5 text-center text-xs font-semibold text-white transition hover:bg-[#1D4ED8] sm:w-auto"
+                        >
+                          <Mail className="h-3.5 w-3.5 shrink-0" />
+                          <span>Open Email Draft</span>
+                        </a>
+                        <a
+                          href={whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#36C9FF]/45 bg-[#36C9FF]/10 px-4 py-2.5 text-center text-xs font-semibold text-[#36C9FF] transition hover:bg-[#36C9FF]/20 sm:w-auto"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                          <span>Send via WhatsApp</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={handleCopy}
+                          className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#25334D] bg-[#10182B] px-4 py-2.5 text-center text-xs font-semibold text-slate-200 transition hover:border-slate-500 sm:w-auto"
+                        >
+                          {copyStatus === 'copied' ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 shrink-0 text-[#36C9FF]" />
+                              <span>Copied!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5 shrink-0" />
+                              <span>Copy Brief</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Prepared Manual Handoff (when backend keys are not configured yet) */}
+              {submitMode === 'prepared' && preparedBrief && (
                 <div
                   role="status"
                   aria-live="polite"
@@ -495,7 +688,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                         <button
                           type="button"
                           onClick={handleReset}
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#94A3B8] transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#36C9FF] rounded"
+                          className="inline-flex items-center gap-1.5 rounded text-xs font-medium text-[#94A3B8] transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#36C9FF]"
                         >
                           <RotateCcw className="h-3 w-3" />
                           Clear form
