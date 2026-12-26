@@ -166,7 +166,7 @@ export const PROJECTS: ProjectItem[] = [
       'A modern fitness website showcasing membership plans, training programs and gym services.',
     fullSummary:
       'A demonstration fitness studio website built to present strength and conditioning programs, transparent membership tiers, and frictionless trial enquiry flows across desktop and mobile.',
-    image: `${import.meta.env.BASE_URL}images/fitness-demo.jpg`,
+    image: `${import.meta.env.BASE_URL}images/fitness-demo.jpg?v=inr`,
     imageAlt:
       'Demonstration concept mockup of a modern fitness and gym website with dark athletic photography and membership tier cards.',
     technologies: ['React', 'Vite', 'TypeScript', 'Tailwind CSS'],
