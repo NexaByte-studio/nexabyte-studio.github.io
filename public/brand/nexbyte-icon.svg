@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="NexByte Studio Icon">
+  <defs>
+    <linearGradient id="nbIconGrad" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#36C9FF"/>
+      <stop offset="55%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="nbDiagGrad" x1="18" y1="12" x2="46" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#36C9FF"/>
+    </linearGradient>
+  </defs>
+  <!-- Subtle chamfered hex-frame border -->
+  <path d="M12 6H52L58 12V52L52 58H12L6 52V12L12 6Z" fill="#0D1426" stroke="#25334D" stroke-width="2"/>
+  <!-- Geometric N left & right pillars -->
+  <rect x="16" y="16" width="8" height="32" fill="url(#nbIconGrad)"/>
+  <rect x="40" y="16" width="8" height="32" fill="url(#nbIconGrad)"/>
+  <!-- Diagonal bridge -->
+  <polygon points="16,16 24,16 48,48 40,48" fill="url(#nbDiagGrad)"/>
+  <!-- Digital pixel detail blocks -->
+  <rect x="16" y="16" width="4" height="4" fill="#FFFFFF"/>
+  <rect x="21" y="11" width="3.5" height="3.5" fill="#36C9FF"/>
+  <rect x="44" y="44" width="4" height="4" fill="#36C9FF"/>
+  <rect x="39.5" y="49.5" width="3.5" height="3.5" fill="#2563EB"/>
+  <!-- Subtle circuit traces -->
+  <path d="M30 16H35V22" stroke="#36C9FF" stroke-width="1.8" stroke-linecap="square" fill="none"/>
+  <circle cx="35" cy="24.5" r="2" fill="#36C9FF"/>
+  <path d="M34 48H29V42" stroke="#36C9FF" stroke-width="1.8" stroke-linecap="square" fill="none" opacity="0.85"/>
+  <circle cx="29" cy="39.5" r="2" fill="#FFFFFF"/>
+</svg>
