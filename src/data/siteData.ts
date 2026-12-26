@@ -265,9 +265,9 @@ export const PROJECT_TYPES = [
 ];
 
 export const BUDGET_RANGES = [
-  'Under $1,000',
-  '$1,000 – $2,500',
-  '$2,500 – $5,000',
-  '$5,000+',
+  'Under ₹15,000',
+  '₹15,000 – ₹35,000',
+  '₹35,000 – ₹75,000',
+  '₹75,000+',
   'To be discussed',
 ];
